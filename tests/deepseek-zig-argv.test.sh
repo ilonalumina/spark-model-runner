@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -u
 ADAPTER=${ADAPTER:-adapters/DeepSeek-V4.1-Flash/deepseek-v41-tensorfold-spark-zig.sh}
-RECIPE=${ZIG_RECIPE_DIR:?Set ZIG_RECIPE_DIR to the recipe checkout}
+RECIPE=${ZIG_RECIPE_DIR:-}
+[ -n "$RECIPE" ] && [ -f "$RECIPE/scripts/engine_settings.py" ] || { echo "SKIP: set ZIG_RECIPE_DIR to a checkout of jayleaton/deepseek-v41-tensorfold-spark"; exit 0; }
 
 pass=0; fail=0
 check() {

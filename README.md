@@ -251,7 +251,7 @@ serve that dies about 60 s in before suspecting anything else.
 ## Adapters
 
 Each adapter is written from its launcher's source, because the launchers differ in how
-they take configuration. Twenty-one adapters, in three groups.
+they take configuration. Twenty-one adapters, in four groups.
 
 The four vLLM / EXL3 two-Spark recipes:
 
@@ -268,21 +268,21 @@ The four vLLM / EXL3 two-Spark recipes:
 Where the file wins, the adapter verifies it rather than writing to it: a mismatch is
 refused before launch.
 
-The five TensorFold recipes all take their settings from the environment before their
+These six TensorFold recipes all take their settings from the environment before their
 config file, so these adapters export the identity (container names, port, served name,
-and the worker for the MiaAI-Lab GLM launcher) and verify only what the launcher reads
+and the worker for the MiaAI-Lab two-Spark launchers) and verify only what the launcher reads
 from its file alone:
 
-| | GLM-5.3-Flash TensorFold (MiaAI-Lab) | GLM-5.3-Flash TensorFold (jayleaton) | DeepSeek-V4.1-Flash TensorFold | DeepSeek-V4.1-Flash TensorFold Zig | Qwen3.8-Flash-Next TensorFold, one Spark |
-|---|---|---|---|---|---|
-| topology | two Sparks | two Sparks | two Sparks | two Sparks | one Spark |
-| launcher | `start.sh` | `scripts/serve.sh start` | `scripts/serve.sh start` | the adapter runs both ranks' `docker run` as `scripts/run-zig.sh` composes it | `start.sh` |
-| config file | `.env`, `scripts/local.sh` | `config/prod.env` | `config/prod.env` | `config/prod-zig.env` | `.env` |
-| verified against the derived facts | nothing: the launcher derives the RoCE link from the route to `FABRIC_PEER` | `WORKER_SSH`, `HEAD_IP`, `NCCL_SOCKET_IFNAME`, `NCCL_IB_HCA` | `WORKER_SSH`, `HEAD_IP`, `NCCL_SOCKET_IFNAME`, `NCCL_IB_HCA` | `TF_TP_MASTER`, `NCCL_SOCKET_IFNAME`, `NCCL_IB_HCA` | n/a |
-| checked before the stop of the current serve | prepared state, checkpoint and drafter on both nodes, TP=2 with the checkpoint copied | placeholders filled | model and Engram shards on both nodes, the recipe's `preflight static` | image, model, Engram shards, assets on both nodes | prepared state, checkpoint |
-| containers | `glm53-flash-tf` on both nodes | `glm53-tf-r0` / `-r1` | `dsv41-tf-r0` / `-r1` | `tensorfold-zig-r0` / `-r1` | `qwen38-flash-next-tf` |
-| image build and downloads | never from the unit (`PREPARE=0`); run `scripts/prepare.sh` by hand | by hand, per the recipe's README | by hand, per `docs/INSTALL.md` | by hand, `docs/ZIG-SERVE.md` steps 1 and 2 | never from the unit (`PREPARE=0`); run `scripts/prepare.sh` by hand |
-| stop | rank logs saved as the recipe's `stop.sh` saves them, 30 s graceful stop, removed | removed on the recorded nodes | removed on the recorded nodes | SIGTERM to rank 0 (drain), rank 1 waited for, logs saved, removed | the recipe's `stop.sh` (30 s graceful stop, removed) |
+| | GLM-5.3-Flash TensorFold (MiaAI-Lab) | GLM-5.3-Flash TensorFold (jayleaton) | DeepSeek-V4.1-Flash TensorFold | DeepSeek-V4.1-Flash TensorFold Zig | DeepSeek-V4.1-Flash-1017 TensorFold Zig (MiaAI-Lab) | Qwen3.8-Flash-Next TensorFold, one Spark |
+|---|---|---|---|---|---|---|
+| topology | two Sparks | two Sparks | two Sparks | two Sparks | two Sparks | one Spark |
+| launcher | `start.sh` | `scripts/serve.sh start` | `scripts/serve.sh start` | the adapter runs both ranks' `docker run` as `scripts/run-zig.sh` composes it | `start.sh` | `start.sh` |
+| config file | `.env`, `scripts/local.sh` | `config/prod.env` | `config/prod.env` | `config/prod-zig.env` | `scripts/local.sh`, `.env` | `.env` |
+| verified against the derived facts | nothing: the launcher derives the RoCE link from the route to `FABRIC_PEER` | `WORKER_SSH`, `HEAD_IP`, `NCCL_SOCKET_IFNAME`, `NCCL_IB_HCA` | `WORKER_SSH`, `HEAD_IP`, `NCCL_SOCKET_IFNAME`, `NCCL_IB_HCA` | `TF_TP_MASTER`, `NCCL_SOCKET_IFNAME`, `NCCL_IB_HCA` | nothing: the launcher derives the RoCE link from the route to `FABRIC_PEER` | n/a |
+| checked before the stop of the current serve | prepared state, checkpoint and drafter on both nodes, TP=2 with the checkpoint copied | placeholders filled | model and Engram shards on both nodes, the recipe's `preflight static` | image, model, Engram shards, assets on both nodes | prepared state, image, weight files and Engram shards on both nodes, the worker's NFS read of the model | prepared state, checkpoint |
+| containers | `glm53-flash-tf` on both nodes | `glm53-tf-r0` / `-r1` | `dsv41-tf-r0` / `-r1` | `tensorfold-zig-r0` / `-r1` | `dsv41-1017-exl3-tf` on both nodes | `qwen38-flash-next-tf` |
+| image build and downloads | never from the unit (`PREPARE=0`); run `scripts/prepare.sh` by hand | by hand, per the recipe's README | by hand, per `docs/INSTALL.md` | by hand, `docs/ZIG-SERVE.md` steps 1 and 2 | never from the unit (`PREPARE=0`); run `scripts/prepare.sh` by hand | never from the unit (`PREPARE=0`); run `scripts/prepare.sh` by hand |
+| stop | rank logs saved as the recipe's `stop.sh` saves them, 30 s graceful stop, removed | removed on the recorded nodes | removed on the recorded nodes | SIGTERM to rank 0 (drain), rank 1 waited for, logs saved, removed | the recipe's `stop.sh` (30 s graceful stop by default, logs saved, removed) | the recipe's `stop.sh` (30 s graceful stop, removed) |
 
 Further vLLM and TensorFold recipes:
 
@@ -333,13 +333,13 @@ adapter say what to look for.
 | DeepSeek-V4.1-Flash TensorFold | jayleaton/deepseek-v41-tensorfold-spark | not recorded | 2dcce03 |
 | DeepSeek-V4.1-Flash TensorFold Zig | jayleaton/deepseek-v41-tensorfold-spark | c34da993 | 5e55980 |
 | DeepSeek-V4.1-Flash-1017 TensorFold Zig | MiaAI-Lab/DeepSeek-v4.1-Flash-1017-2x-DGX-Sparks | 27741e1 | 27741e1 |
-| DeepSeek-V4.1-Flash-1214 Ocean's 12 | ilonalumina/dsv41-1214-oceans12-be (fork of Blackwellboy/dsv41-1214-oceans12-be with `docker/`) | not launched | de4b09b |
+| DeepSeek-V4.1-Flash-1214 Ocean's 12 | ilonalumina/dsv41-1214-oceans12-be (fork of Blackwellboy/dsv41-1214-oceans12-be with `docker/`) | dd0d33d | de4b09b |
 | Qwen3.8-Flash-Next TensorFold, one Spark | MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold | not launched | 656879f |
 | Qwen3.8-Flash-Next Single NVFP4 | MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark | not launched | b7c5da1 |
 | Qwen3.8-Flash TensorFold, two Sparks | MiaAI-Lab/Qwen3.8-Flash-Dual-DGX-Sparks-TensorFold | not launched | 6730319 |
 | DeepSeek-V4.1-Flash EXL3 vLLM (sfxnz) | sfxnz/DeepSeek-V4.1-Flash-EXL3-vLLM-2x-DGX-Spark | not launched | 3de9146 |
 | DeepSeek-V4.1-Flash-1017 TensorFold TP2 (Bertholomus) | bertholomus/deepseek-v4.1-tensorfold-tp2-2xgb10 | not launched | 503b64e |
-| DeepSeek-V4.1-Flash-1017 BLACKFOLD TP2 | Blackwellboy/DeepSeek-V4.1-Flash-1017-BLACKFOLD-TP2 | not launched | d905cf0 |
+| DeepSeek-V4.1-Flash-1017 BLACKFOLD TP2 | Blackwellboy/DeepSeek-V4.1-Flash-1017-BLACKFOLD-TP2 | d905cf0 | d905cf0 |
 | MiMo-V2.6-Flash | MiaAI-Lab/MiMo-V2.6-Flash-2x-DGX-Sparks | not launched | 201be3e |
 | Qwen3.8-Flash-Next FP4-Local, one Spark | eugr/spark-vllm-docker | not launched | 0bdc9c9 |
 | Qwen3.8-Flash-Next FP4-Local, two Sparks | eugr/spark-vllm-docker | not launched | 0bdc9c9 |
@@ -396,6 +396,10 @@ One-time, in the recipe's own config file, beyond what its README already asks f
   `TF_DSV41_EXPERT_TOPP=0.85`, which can change model responses. To disable pruning,
   remove that setting from `config/prod-zig.env` and run `model-runner restart`.
   The upstream recipe documents an unset value as no pruning (`docs/ZIG-SERVE.md`).
+- **DeepSeek-V4.1-Flash-1017 TensorFold Zig (MiaAI-Lab)**: `scripts/local.sh` with `WORKER` set to the value of
+  `WORKER_SSH`, and `NFS_SERVER` and `NFS_PATH` for the head's NFS export of the checkpoint cache. Then stop any
+  running serve and run `scripts/prepare.sh` once; the adapter refuses until the prepared state matches what is on
+  the nodes.
 - **DeepSeek-V4.1-Flash-1214 Ocean's 12 (containerized)**: clone
   `ilonalumina/dsv41-1214-oceans12-be` (Blackwellboy's recipe plus its `docker/` folder) to
   `recipes/DeepSeek-V4.1-Flash/dsv41-1214-oceans12-be`. Copy `docker/oceans12.env.example`
@@ -408,6 +412,7 @@ One-time, in the recipe's own config file, beyond what its README already asks f
   `2048`/`4096`/`8192` from `MemAvailable` on both Sparks at launch. Optional `API_KEY_FILE`
   (mode `0600`) is bind-mounted read-only at `/run/oceans12/key` on rank 0. `BIND` must be
   `127.0.0.1`, `localhost`, or `0.0.0.0` so loopback `/health` checks succeed.
+  If all `MAX_SLOTS` are busy when the engine tries to admit a request, the OpenAI-compatible endpoint can return HTTP 503.
 - **Qwen3.8-Flash-Next TensorFold, one Spark**: run `scripts/prepare.sh` once. Nothing in
   the runner's config is needed for it.
 - **Qwen3.8-Flash-Next Single NVFP4**: `cp .env.sample .env`, set `IMAGE`, and set `TP1_MODEL_ID` to a checkpoint in the
