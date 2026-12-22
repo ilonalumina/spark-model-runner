@@ -333,7 +333,7 @@ adapter say what to look for.
 | DeepSeek-V4.1-Flash TensorFold | jayleaton/deepseek-v41-tensorfold-spark | not recorded | 2dcce03 |
 | DeepSeek-V4.1-Flash TensorFold Zig | jayleaton/deepseek-v41-tensorfold-spark | c34da993 | 5e55980 |
 | DeepSeek-V4.1-Flash-1017 TensorFold Zig | MiaAI-Lab/DeepSeek-v4.1-Flash-1017-2x-DGX-Sparks | 27741e1 | 27741e1 |
-| DeepSeek-V4.1-Flash-1214 Ocean's 12 | ilonalumina/dsv41-1214-oceans12-be (fork of Blackwellboy/dsv41-1214-oceans12-be with `docker/`) | dd0d33d | de4b09b |
+| DeepSeek-V4.1-Flash-1214 Ocean's 12 | Blackwellboy/dsv41-1214-oceans12-be | 5848264 | 5848264 |
 | Qwen3.8-Flash-Next TensorFold, one Spark | MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold | not launched | 656879f |
 | Qwen3.8-Flash-Next Single NVFP4 | MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark | not launched | b7c5da1 |
 | Qwen3.8-Flash TensorFold, two Sparks | MiaAI-Lab/Qwen3.8-Flash-Dual-DGX-Sparks-TensorFold | not launched | 6730319 |
@@ -401,14 +401,14 @@ One-time, in the recipe's own config file, beyond what its README already asks f
   running serve and run `scripts/prepare.sh` once; the adapter refuses until the prepared state matches what is on
   the nodes.
 - **DeepSeek-V4.1-Flash-1214 Ocean's 12 (containerized)**: clone
-  `ilonalumina/dsv41-1214-oceans12-be` (Blackwellboy's recipe plus its `docker/` folder) to
+  `Blackwellboy/dsv41-1214-oceans12-be` to
   `recipes/DeepSeek-V4.1-Flash/dsv41-1214-oceans12-be`. Copy `docker/oceans12.env.example`
-  to `docker/oceans12.env` (set `PORT=8888` to match other adapters, or leave `8000`), build
+  to `docker/oceans12.env` (set `PORT=8888` to match other adapters, or leave `8000`, and set `VISION=1` to read images), build
   the image once on the head and `docker save | ssh docker load` it to the worker, and
   pack/sync `rank0.ds41j`, `rank1.ds41j`, `engram/` and tokenizer files per `docker/README.md`.
   The adapter starts `oceans12-head` before `oceans12-worker` (the worker exits if it cannot
-  reach the head), so the worker needs no checkout. `TRIM_OFF=0` and `TRIM_ON=0` give exact
-  output (upstream defaults are `0.30`/`0.15`). Leave `READ_CHUNK` empty to pick
+  reach the head), so the worker needs no checkout. `TRIM_OFF` and `TRIM_ON`
+  default to `0`; `0.30` and `0.15` turn on the recipe's faster, lossy speed mode. Leave `READ_CHUNK` empty to pick
   `2048`/`4096`/`8192` from `MemAvailable` on both Sparks at launch. Optional `API_KEY_FILE`
   (mode `0600`) is bind-mounted read-only at `/run/oceans12/key` on rank 0. `BIND` must be
   `127.0.0.1`, `localhost`, or `0.0.0.0` so loopback `/health` checks succeed.

@@ -11,6 +11,7 @@ _O12_SIZE0=105694580736
 _O12_SIZE1=105299320832
 
 _config() { echo "$RECIPE_DIR/docker/oceans12.env"; }
+_seccomp() { echo "$RECIPE_DIR/docker/seccomp.json"; }
 
 _cfg() {
     env -i bash -c 'set -a; . "$1" >/dev/null 2>&1; printf "%s" "${!2:-}"' _ "$(_config)" "$1"
@@ -185,8 +186,12 @@ _run_cmd() {
         image="${IMAGE:-oceans12}"
         kv="${KV_TOKENS:-1048576}"
         slots="${MAX_SLOTS:-24}"
-        trim_off="${TRIM_OFF:-0.30}"
-        trim_on="${TRIM_ON:-0.15}"
+        trim_off="${TRIM_OFF:-0}"
+        trim_on="${TRIM_ON:-0}"
+        min_free="${MIN_FREE_MIB:-1024}"
+        ckpt_max="${CKPT_MAX:-160}"
+        top_p="${TOP_P:-0.95}"
+        top_k="${TOP_K:-20}"
         bind="${BIND:-127.0.0.1}"
         port="${PORT:-8000}"
         model="${MODEL_NAME:-oceans-12}"
@@ -201,12 +206,16 @@ _run_cmd() {
               -e "DS41_KV_TOKENS=$kv"
               -e "DS41J_KV_POOL_TOKENS=$kv"
               -e DS41J_RAM_PREFIX_GIB=0
-              -e DS41_MIN_FREE_MIB=1024
+              -e "DS41_MIN_FREE_MIB=$min_free"
+              -e "DS41J_CKPT_MAX=$ckpt_max"
               -e "DS41_MAX_SLOTS=$slots"
               -e "DS41J_ENGRAM_DIR=$DATA/engram"
               -e "DS41J_TRIM_OFF=$trim_off"
               -e "DS41J_TRIM_ON=$trim_on"
+              -e "DS41_DEFAULT_TOP_P=$top_p"
+              -e "DS41_DEFAULT_TOP_K=$top_k"
               -e "DS41J_PREFILL_CHUNK=$chunk")
+        [ -z "$9" ] || args+=(--security-opt "seccomp=$9")
         if [ "$rank" = 0 ] && [ -n "${API_KEY_FILE:-}" ]; then
             python3 -c "$7" "$API_KEY_FILE" "$6" "$DATA"
             args+=(--mount "type=bind,source=$API_KEY_FILE,target=/run/oceans12/key,readonly")
@@ -223,6 +232,7 @@ _run_cmd() {
                 read -r -a rflags <<<"$REMOTE_BIND"
                 args+=("${rflags[@]}")
             fi
+            [ "${VISION:-1}" = 0 ] || args+=(--vision)
             args+=(--max-slots "$slots" --model-name "$model"
                    --tokenizer "$DATA/pack/tokenizer.json"
                    --peers "$peers" --verbs "$HEAD_VERBS")
@@ -233,7 +243,7 @@ _run_cmd() {
                    --kv-tokens "$kv" --max-slots "$slots")
         fi
         printf "%q " "${args[@]}"
-    ' _ "$1" "$ADAPTER_HEAD_CONTAINER" "$ADAPTER_WORKER_CONTAINER" "$2" "$(_config)" "$RECIPE_DIR" "$_API_KEY_FILE_CHECK" "$_O12_KEY_WRAPPER"
+    ' _ "$1" "$ADAPTER_HEAD_CONTAINER" "$ADAPTER_WORKER_CONTAINER" "$2" "$(_config)" "$RECIPE_DIR" "$_API_KEY_FILE_CHECK" "$_O12_KEY_WRAPPER" "${3:-}"
 }
 
 adapter_prepare() {
@@ -263,13 +273,17 @@ _running() {
 # Start the head before the worker: the head waits for the worker, while the worker exits if it cannot reach the head.
 adapter_start() {
     _identity_ok || return 1
-    local port chunk cmd0 cmd1 deadline
+    local port chunk cmd0 cmd1 deadline seccomp="" worker_seccomp="" worker_in=/dev/null
     port="${ADAPTER_PORT:-$(_port)}"
     chunk="$(_pick_read_chunk)" || { echo "adapter: could not determine READ_CHUNK" >&2; return 1; }
-    cmd0="$(_run_cmd 0 "$chunk")" || { echo "adapter: the rank 0 command could not be built from $(_config)" >&2; return 1; }
-    cmd1="$(_run_cmd 1 "$chunk")" || { echo "adapter: the rank 1 command could not be built from $(_config)" >&2; return 1; }
+    if [ -f "$(_seccomp)" ]; then
+        seccomp="$(_seccomp)" worker_seccomp=/dev/stdin worker_in="$seccomp"
+    fi
+    cmd0="$(_run_cmd 0 "$chunk" "$seccomp")" || { echo "adapter: the rank 0 command could not be built from $(_config)" >&2; return 1; }
+    cmd1="$(_run_cmd 1 "$chunk" "$worker_seccomp")" || { echo "adapter: the rank 1 command could not be built from $(_config)" >&2; return 1; }
     eval "$cmd0" >/dev/null || { echo "adapter: rank 0 did not start" >&2; return 1; }
-    _ssh "$cmd1" >/dev/null || { echo "adapter: rank 1 did not start on the worker" >&2; return 1; }
+    # sshd may hand the command a socket as stdin, and /dev/stdin cannot be opened on a socket; cat makes it a pipe.
+    _ssh "cat | $cmd1" <"$worker_in" >/dev/null || { echo "adapter: rank 1 did not start on the worker" >&2; return 1; }
     deadline=$(( $(date +%s) + ADAPTER_READY_TIMEOUT ))
     until curl -fsS -m 5 -o /dev/null "http://127.0.0.1:${port}/health"; do
         _running "$ADAPTER_HEAD_CONTAINER" || { echo "adapter: rank 0 exited during the load (docker logs $ADAPTER_HEAD_CONTAINER)" >&2; return 1; }

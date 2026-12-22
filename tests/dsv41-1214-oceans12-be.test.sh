@@ -46,6 +46,7 @@ cat >"$work/bin/ssh" <<'STUB'
 #!/usr/bin/env bash
 echo "ssh $*" >>"$STUB_LOG"
 for a; do last="$a"; done
+case "$last" in *"docker run"*) cat >"$STUB_LOG.worker-stdin" ;; esac
 case "$last" in
   *org.oceans12.revision*) echo "${STUB_W_REV:-${STUB_REV:-de4b09b}}" ;;
   *RootFS.Layers*) echo "${STUB_W_IDENTITY:-${STUB_IDENTITY:-same}}" ;;
@@ -81,6 +82,27 @@ for want in "--name oceans12-head" "--init" "--stop-timeout 20" \
             "--peers 192.0.2.1:29620\\,192.0.2.2:29620"; do
     case "$r0" in *"$want"*) ok ;; *) bad "rank 0 argv lacks $want: $r0" ;; esac
 done
+for want in "DS41_MIN_FREE_MIB=1024" "DS41J_CKPT_MAX=160" "DS41_DEFAULT_TOP_P=0.95" "DS41_DEFAULT_TOP_K=20"; do
+    case "$r0" in *"$want"*) ok ;; *) bad "rank 0 default lacks $want: $r0" ;; esac
+    case "$r1" in *"$want"*) ok ;; *) bad "rank 1 default lacks $want: $r1" ;; esac
+done
+case "$r0" in *--vision*) ok ;; *) bad "images are on when VISION is unset: $r0" ;; esac
+case "$r0$r1" in *seccomp*) bad "no seccomp profile is passed unless given" ;; *) ok ;; esac
+
+sed -i '/^TRIM_/d' "$work/recipe/docker/oceans12.env"
+r2="$(_run_cmd 0 4096)"
+case "$r2" in *"DS41J_TRIM_OFF=0 "*"DS41J_TRIM_ON=0 "*) ok ;; *) bad "trims are off when unset: $r2" ;; esac
+printf '%s\n' MIN_FREE_MIB=2048 CKPT_MAX=64 VISION=0 TOP_P=1 TOP_K=0 TRIM_OFF=0.30 TRIM_ON=0.15 >>"$work/recipe/docker/oceans12.env"
+r2="$(_run_cmd 0 4096)"
+for want in "DS41_MIN_FREE_MIB=2048" "DS41J_CKPT_MAX=64" "DS41_DEFAULT_TOP_P=1 " "DS41_DEFAULT_TOP_K=0 " "DS41J_TRIM_OFF=0.30" "DS41J_TRIM_ON=0.15"; do
+    case "$r2" in *"$want"*) ok ;; *) bad "configured value $want is passed: $r2" ;; esac
+done
+case "$r2" in *--vision*) bad "VISION=0 turns images off: $r2" ;; *) ok ;; esac
+r2="$(_run_cmd 1 4096)"
+case "$r2" in *"DS41J_CKPT_MAX=64"*) ok ;; *) bad "the worker gets CKPT_MAX: $r2" ;; esac
+case "$r1" in *--vision*) bad "the worker takes no --vision" ;; *) ok ;; esac
+write_cfg
+
 for want in "--name oceans12-worker" "/opt/oceans12/ds41j_worker" \
             "rank1.ds41j" "--rank 1" "--verbs mlx_b" "DS41J_PREFILL_CHUNK=4096"; do
     case "$r1" in *"$want"*) ok ;; *) bad "rank 1 argv lacks $want: $r1" ;; esac
@@ -198,6 +220,15 @@ head_line="$(grep -n "docker run.*oceans12-head" "$STUB_LOG" | head -1 | cut -d:
 worker_line="$(grep -n "ssh .*docker run.*oceans12-worker" "$STUB_LOG" | head -1 | cut -d: -f1)"
 [ -n "$head_line" ] && [ -n "$worker_line" ] && [ "$head_line" -lt "$worker_line" ] && ok || bad "head starts before worker ($head_line vs $worker_line)"
 grep -q "curl .*127.0.0.1:8888/health" "$STUB_LOG" && ok || bad "readiness probes configured port 8888"
+grep -q "seccomp" "$STUB_LOG" && bad "a recipe without docker/seccomp.json starts without a profile" || ok
+
+printf '{"defaultAction":"SCMP_ACT_ERRNO"}\n' >"$work/recipe/docker/seccomp.json"
+: >"$STUB_LOG"
+if adapter_start 2>/dev/null; then ok; else bad "adapter_start succeeds with docker/seccomp.json"; fi
+grep -q "^docker run.*--security-opt seccomp=$work/recipe/docker/seccomp.json" "$STUB_LOG" && ok || bad "the head gets docker/seccomp.json"
+grep -q "^ssh .*cat | docker run.*--security-opt seccomp=/dev/stdin.*oceans12-worker\|^ssh .*cat | docker run.*oceans12-worker.*--security-opt seccomp=/dev/stdin" "$STUB_LOG" && ok || bad "the worker reads the profile from stdin"
+cmp -s "$STUB_LOG.worker-stdin" "$work/recipe/docker/seccomp.json" && ok || bad "the worker is sent docker/seccomp.json"
+rm "$work/recipe/docker/seccomp.json"
 
 : >"$STUB_LOG"
 adapter_stop
